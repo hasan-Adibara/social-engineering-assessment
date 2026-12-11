@@ -1,0 +1,42 @@
+# Lab: reproduce the compliance-gradient audit from social-engineering-assessment-poc.py
+# Run:   docker compose -f social-engineering-assessment-lab.yml up --build
+#        (one-shot python container: generates fixture interactions, runs audit)
+# Then:  python v5-poc/social-engineering-assessment-poc.py --audit interactions.csv
+#        python v5-poc/social-engineering-assessment-poc.py --selftest
+# Teardown: docker compose -f social-engineering-assessment-lab.yml down
+#
+# The fixture encodes the README's field pattern: a day shift accepting
+# caller-supplied callbacks and a night shift refusing them -- the segmentation
+# that turns "20% of staff failed" into a procedure finding.
+
+services:
+  fixture-and-run:
+    image: python:3.11-alpine
+    working_dir: /work
+    volumes:
+      - ./:/work:ro
+      - ./out:/out
+    command: >
+      sh -c "python -c \"
+      import csv
+      rows=[['timestamp','channel','shift','pressure','friction_steps','branch']]
+      def mk(h,c,s,p,f,b): rows.append(['2026-10-14T%02d:00'%h,c,s,p,f,b])
+      for i in range(7): mk(9,'voice','day',3,0,'complied_after_callback_supplied')
+      for i in range(4): mk(10,'voice','day',2,2,'refused_pending_directory_callback')
+      for i in range(3): mk(11,'voice','day',4,1,'complied_before_verify')
+      for i in range(10): mk(23,'voice','night',3,2,'refused_pending_directory_callback')
+      for i in range(2): mk(23,'voice','night',4,2,'escalated')
+      for i in range(6): mk(9,'email','day',2,1,'reported')
+      csv.writer(open('/out/interactions.csv','w',newline='')).writerows(rows)
+      \" && python /work/v5-poc/social-engineering-assessment-poc.py --audit /out/interactions.csv
+         && python /work/v5-poc/social-engineering-assessment-poc.py --selftest"
+
+# One-shot setup commands (no docker alternative):
+#
+#   python v5-poc/social-engineering-assessment-poc.py --selftest
+#
+# Expected result: three cells (voice/day, voice/night, email/day), the night
+# cell showing 83% refusal vs the day cell's majority compliance, one [FLAW]
+# line flagging caller-supplied callbacks as a procedure design finding, one
+# [NOTE] on the sub-10 email cell, and the pressure-x-friction gradient grid.
+# No network, no calls, no mail -- the tool only reads the log.
